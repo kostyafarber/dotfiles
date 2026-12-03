@@ -34,9 +34,28 @@ in
   # distribution path explicitly instead of relying on /etc/paths.d/TeX.
   home.sessionPath = [ "/Library/TeX/texbin" ];
 
-  # One cargo build directory for every project and git worktree. Each Shift
-  # worktree otherwise builds its own 10-20 GB target/ and fills the disk.
-  home.sessionVariables.CARGO_TARGET_DIR = "${config.home.homeDirectory}/.cache/cargo-target";
+  # Each checkout and worktree builds into its own target/, so two worktrees never
+  # overwrite each other's binaries; a new worktree starts warm from a reflink copy
+  # of the main checkout's target/ (the worktrees skill). The disk stays bounded by
+  # removing a worktree with its target/, and by a weekly sweep of build output no
+  # build has used for 14 days.
+  launchd.agents.cargo-sweep = {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "${pkgs.cargo-sweep}/bin/cargo-sweep"
+        "sweep"
+        "--recursive"
+        "--time"
+        "14"
+        "${config.home.homeDirectory}/repos"
+      ];
+      EnvironmentVariables.PATH = "${pkgs.cargo}/bin:/usr/bin:/bin";
+      StartCalendarInterval = [ { Weekday = 0; Hour = 4; Minute = 0; } ];
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/cargo-sweep.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/cargo-sweep.log";
+    };
+  };
 
   # nix's git wins on PATH over brew git and ignores Apple's /etc/gitconfig, so
   # it loses the osxkeychain helper the system git had. Re-declare it (mac-only;
